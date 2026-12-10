@@ -27,9 +27,9 @@ Person resolution, provenance, and the prose preview are shared with `add-person
 
 4. **Only after identity is confirmed**, build the preview (below). Never default to a new record silently.
 
-5. **On the go-ahead, fan out** all writes per the routing table. No writes before then.
+5. **On the go-ahead, fan out** all writes per the routing table. No writes before then. New contacts go through `add_to_network` first, so every follow-up's person and linked people exist before `create_action`.
 
-6. **Read back what landed** — grouped by person + the non-person items. noticed writes are silent; the recap is the only confirmation. Recap what was written, not the whole dump.
+6. **Read back what landed** — grouped by person + the non-person items. noticed writes are silent; the recap is the only confirmation. Recap what was written, not the whole dump. Give each follow-up with its saved date (`remind_at_local`) or "no date", and any follow-up you did not save and why. If a write fails, say which one; don't retry it blindly (`create_action` doesn't dedupe).
 
 ## preview structure
 
@@ -42,7 +42,7 @@ people:
 **<name>** — <already in your network / new contact>, <one-line read>. <what's logged>. (fold a worth-surfacing tag into the prose; no tags: row.)
 
 follow-ups:
-- <todo> → <on whom, in plain words>
+- <todo> → <on whom, in plain words>, <when, or "no date">
 
 ideas / references:
 - <idea or reference>, saved to memory
@@ -50,6 +50,7 @@ ideas / references:
 need from you:
 
 **<name>** — <only people needing a decision. one question each.>
+- <todo> isn't about anyone yet, so it won't be saved. say who it's about and i'll add it. (only for a follow-up with no person; it doesn't hold up the rest)
 
 ---
 <closing line naming the effect — "save all this to noticed?">
@@ -61,16 +62,17 @@ Inherited from `add-person`: prose not plan rows; **no `[merged]` / `[new]` / `[
 
 | What | Where |
 |---|---|
-| Person attended (in noticed) | `add_note`/`add_memory` (context, `occurred_at`) + `update_person(tags)` + `log_interaction(kind: 'met', payload: { summary, feel }, occurred_at)` |
-| Person attended (new) | `add_to_network` → `add_note`/`add_memory` (context, `occurred_at`) + `log_interaction(kind: 'met', …)` |
-| Person mentioned only | Same person write, no `log_interaction(met)` |
-| Follow-up about a person | `log_interaction(kind: 'note', payload: { todo, type })` on them. Undated (backend stamps `now` regardless — MCP limit). |
-| Follow-up not tied to a person | Closest related person if one fits, else `memory_save(category: 'commitment', "[mcp · skill:event-debrief] <todo>")` |
+| Person attended (in noticed) | `add_note`/`add_memory` (context, `occurred_at`) + `update_person(tags)` + `log_interaction(type: 'in_person', payload: { summary, feel }, occurred_at)` (`type: 'call'` for a call or video meeting) |
+| Person attended (new) | `add_to_network` → `add_note`/`add_memory` (context, `occurred_at`) + `log_interaction(type: 'in_person', …)` |
+| Person mentioned only | Same person write, no `log_interaction` |
+| Follow-up about a person | `create_action(person_id, content, remind_at?, linked_person_ids?, tags?)`: one action per follow-up, on the person it is about (the one the user will deal with; otherwise the first named). Anyone else it involves goes in `linked_person_ids` ("send Ana and Bo the deck" is one action on Ana, Bo linked). Something they owe the user (`waiting_on`) is an action too: "check Ana sent the intro". Pass the event tag in `tags`. |
+| Its date | Pass `remind_at` when the dump gives timing; noticed nudges the user in their main chat at that moment. Resolve relative dates against today, not the event date. A day with no time is a date-only string (`2026-12-12`), which means 9:00 the user's time: "by Friday" → Friday. Vague timing ("soon", "at some point") or a date already past → no `remind_at`, and the preview says "no date". |
+| Follow-up not tied to a person | Closest related person if one fits. Otherwise save nothing (noticed keeps follow-ups on people): list it under "need from you" and say why. It doesn't hold up the rest of the save. |
 | Idea / insight | `memory_save(category: 'fact', "[mcp · skill:event-debrief] <idea>")` |
 | Reference (tool, company, book) | `memory_save(category: 'fact', "[mcp · skill:event-debrief] <reference>")` |
 | Event-level summary | Only if 2+ attended. `memory_save(category: 'fact', "[mcp · skill:event-debrief] <title>, <date>. Attended: A, B, C. Topics: …")` |
 
-Rich person context goes to `add_note` (what the user told you) / `add_memory` (what you researched), not `default_notes`. Pass `captured_via: "event-debrief"` on both so the entry records which skill captured it. Read existing context via `get_person` first; append, never overwrite. The `memory_save` prefix (`[mcp · skill:event-debrief]`) stays — it namespaces global memories for `memory_search`, a different surface from a person's notes. `log_interaction` payloads take no prefix (`kind` + `occurred_at` carry the semantics).
+Rich person context goes to `add_note` (what the user told you) / `add_memory` (what you researched), not `default_notes`. Pass `captured_via: "event-debrief"` on both so the entry records which skill captured it. Read existing context via `get_person` first; append, never overwrite. The `memory_save` prefix (`[mcp · skill:event-debrief]`) stays — it namespaces global memories for `memory_search`, a different surface from a person's notes. `log_interaction` payloads take no prefix (`type` + `occurred_at` carry the semantics).
 
 ## provenance
 
@@ -78,17 +80,17 @@ Same split as `add-person`: what the user told you → `add_note`, what you rese
 
 ## the company / person rule
 
-Companies, tools, books are **not people** — never person records. When a dump mentions a company you've met nobody from, save it as a `memory_save` fact, attach intro-context to whoever can connect you (`log_interaction` on them), and add a real person record only when the intro lands and you've talked to someone. Don't speculatively create placeholder founders.
+Companies, tools, books are **not people** — never person records. When a dump mentions a company you've met nobody from, save it as a `memory_save` fact, attach intro-context to whoever can connect you (`add_note` on them; a follow-up such as "ask Ana for the intro" is a `create_action` on them), and add a real person record only when the intro lands and you've talked to someone. Don't speculatively create placeholder founders.
 
 ## the rule
-One confirm per dump. Identity questions are the only blocking step, only when truly ambiguous. Corrections fold into the go-ahead reply. Always read back.
+One confirm per dump. Identity questions are the only blocking step, only when truly ambiguous; a follow-up with no person never blocks. Corrections fold into the go-ahead reply. Always read back.
 
 ## idempotency caveat
-`memory_save` dedupes server-side (safe to re-run for ideas/references/summary). `log_interaction` is append-only and does **not** dedupe — re-running a debrief duplicates meeting notes and follow-ups. Don't run twice on the same dump.
+`memory_save` dedupes server-side (safe to re-run for ideas/references/summary). `log_interaction` and `create_action` are append-only and do **not** dedupe — re-running a debrief duplicates meeting notes and follow-ups. Don't run twice on the same dump.
 
 ## tool needs
-- `noticed`: `search_people`, `get_person`, `add_to_network`, `add_note`, `add_memory`, `update_person`, `log_interaction`, `memory_save`
+- `noticed`: `search_people`, `get_person`, `add_to_network`, `add_note`, `add_memory`, `update_person`, `log_interaction`, `create_action`, `memory_save`
 - `web_search`: canonicalize companies + enrich thin context
 
 ## explicitly NOT in scope
-- `scope: "public"` searches; speculative person records for companies/founders not met; surfacing provenance tags in chat; re-running on the same dump (no `log_interaction` dedupe).
+- `scope: "public"` searches; speculative person records for companies/founders not met; surfacing provenance tags in chat; re-running on the same dump (no `log_interaction` or `create_action` dedupe).
