@@ -29,7 +29,7 @@ Person resolution, provenance, and the prose preview are shared with `add-person
 
 5. **On the go-ahead, fan out** all writes per the routing table. No writes before then. New contacts go through `add_to_network` first, so every follow-up's person and linked people exist before `create_action`.
 
-6. **Read back what landed** — grouped by person + the non-person items. noticed writes are silent; the recap is the only confirmation. Recap what was written, not the whole dump. Give each follow-up with its saved date (`remind_at_local`) or "no date", and any follow-up you did not save and why. If a write fails, say which one; don't retry it blindly (`create_action` doesn't dedupe).
+6. **Read back what landed** — grouped by person + the non-person items. noticed writes are silent; the recap is the only confirmation. Recap what was written, not the whole dump. Give each follow-up with its saved date (`remind_at_local`) or "no date", and any follow-up you did not save and why. If a write fails, say which one. Retry a `create_action` only when the tool accepts `dedupe_key`, with the exact key string the first call used; otherwise, and for `log_interaction`, don't retry blindly (it may already have landed).
 
 ## preview structure
 
@@ -65,7 +65,7 @@ Inherited from `add-person`: prose not plan rows; **no `[merged]` / `[new]` / `[
 | Person attended (in noticed) | `add_note`/`add_memory` (context, `occurred_at`) + `update_person(tags)` + `log_interaction(type: 'in_person', payload: { summary, feel }, occurred_at)` (`type: 'call'` for a call or video meeting) |
 | Person attended (new) | `add_to_network` → `add_note`/`add_memory` (context, `occurred_at`) + `log_interaction(type: 'in_person', …)` |
 | Person mentioned only | Same person write, no `log_interaction` |
-| Follow-up about a person | `create_action(person_id, content, remind_at?, linked_person_ids?, tags?)`: one action per follow-up, on the person it is about (the one the user will deal with; otherwise the first named). Anyone else it involves goes in `linked_person_ids` ("send Ana and Bo the deck" is one action on Ana, Bo linked). Something they owe the user (`waiting_on`) is an action too: "check Ana sent the intro". Pass the event tag in `tags`. |
+| Follow-up about a person | `create_action(person_id, content, remind_at?, linked_person_ids?, tags?, dedupe_key?)`: one action per follow-up, on the person it is about (the one the user will deal with; otherwise the first named). Anyone else it involves goes in `linked_person_ids` ("send Ana and Bo the deck" is one action on Ana, Bo linked). Something they owe the user (`waiting_on`) is an action too: "check Ana sent the intro". Pass the event tag in `tags`. When the tool accepts `dedupe_key`, pass `event-debrief:<event date YYYY-MM-DD>:<event tag>:<person_id>:<slug>`, where the slug is a short lowercase name for the follow-up, unique within this debrief (add `-2` on a clash). Then retrying the same save returns the saved action instead of adding a second one with a second nudge. A reused key returns the action already saved, unchanged, so never reuse a key for a different follow-up or a corrected one. To change a saved follow-up ("make that Friday"), call `update_action` on its `action_id` instead of creating another. |
 | Its date | Pass `remind_at` when the dump gives timing; noticed nudges the user in their main chat at that moment. Resolve relative dates against today, not the event date. A day with no time is a date-only string (`2026-12-12`), which means 9:00 the user's time: "by Friday" → Friday. Vague timing ("soon", "at some point") or a date already past → no `remind_at`, and the preview says "no date". |
 | Follow-up not tied to a person | Closest related person if one fits. Otherwise save nothing (noticed keeps follow-ups on people): list it under "need from you" and say why. It doesn't hold up the rest of the save. |
 | Idea / insight | `memory_save(category: 'fact', "[mcp · skill:event-debrief] <idea>")` |
@@ -86,11 +86,11 @@ Companies, tools, books are **not people** — never person records. When a dump
 One confirm per dump. Identity questions are the only blocking step, only when truly ambiguous; a follow-up with no person never blocks. Corrections fold into the go-ahead reply. Always read back.
 
 ## idempotency caveat
-`memory_save` dedupes server-side (safe to re-run for ideas/references/summary). `log_interaction` and `create_action` are append-only and do **not** dedupe — re-running a debrief duplicates meeting notes and follow-ups. Don't run twice on the same dump.
+`memory_save` dedupes server-side (safe to re-run for ideas/references/summary). Where `create_action` accepts `dedupe_key`, a retry of the same save with the same key returns the existing action; it does not make re-running a debrief safe. `log_interaction` is append-only and does **not** dedupe — re-running a debrief duplicates meeting notes. Don't run twice on the same dump.
 
 ## tool needs
-- `noticed`: `search_people`, `get_person`, `add_to_network`, `add_note`, `add_memory`, `update_person`, `log_interaction`, `create_action`, `memory_save`
+- `noticed`: `search_people`, `get_person`, `add_to_network`, `add_note`, `add_memory`, `update_person`, `log_interaction`, `create_action`, `update_action`, `memory_save`
 - `web_search`: canonicalize companies + enrich thin context
 
 ## explicitly NOT in scope
-- `scope: "public"` searches; speculative person records for companies/founders not met; surfacing provenance tags in chat; re-running on the same dump (no `log_interaction` or `create_action` dedupe).
+- `scope: "public"` searches; speculative person records for companies/founders not met; surfacing provenance tags in chat; re-running on the same dump (it duplicates meeting notes, and follow-ups where `create_action` takes no `dedupe_key`).
