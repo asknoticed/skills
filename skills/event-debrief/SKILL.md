@@ -42,7 +42,7 @@ people:
 **<name>** — <already in your network / new contact>, <one-line read>. <what's logged>. (fold a worth-surfacing tag into the prose; no tags: row.)
 
 follow-ups:
-- <todo> → <on whom, in plain words>
+- <todo> → <on whom, in plain words>, <when, if the dump says>
 
 ideas / references:
 - <idea or reference>, saved to memory
@@ -64,8 +64,8 @@ Inherited from `add-person`: prose not plan rows; **no `[merged]` / `[new]` / `[
 | Person attended (in noticed) | `add_note`/`add_memory` (context, `occurred_at`) + `update_person(tags)` + `log_interaction(kind: 'met', payload: { summary, feel }, occurred_at)` |
 | Person attended (new) | `add_to_network` → `add_note`/`add_memory` (context, `occurred_at`) + `log_interaction(kind: 'met', …)` |
 | Person mentioned only | Same person write, no `log_interaction(met)` |
-| Follow-up about a person | `log_interaction(kind: 'note', payload: { todo, type })` on them. Undated (backend stamps `now` regardless — MCP limit). |
-| Follow-up not tied to a person | Closest related person if one fits, else `memory_save(category: 'commitment', "[mcp · skill:event-debrief] <todo>")` |
+| Follow-up about a person | `create_action(person_id, content, remind_at?, linked_person_ids?)`: one action per follow-up, on the person it is about. Anyone else it involves goes in `linked_person_ids` ("send Ana and Bo the deck" is one action on Ana, Bo linked). Something they owe the user (`waiting_on`) is an action too: "check Ana sent the intro". Pass `remind_at` when the dump gives timing ("by Friday" → that date; a date with no time means 9:00 the user's time); noticed nudges the user in their main chat then. Say the saved date in the recap (`remind_at_local`). |
+| Follow-up not tied to a person | Closest related person if one fits. Otherwise save nothing: noticed keeps follow-ups on people. Say so in the preview and ask who it is about. |
 | Idea / insight | `memory_save(category: 'fact', "[mcp · skill:event-debrief] <idea>")` |
 | Reference (tool, company, book) | `memory_save(category: 'fact', "[mcp · skill:event-debrief] <reference>")` |
 | Event-level summary | Only if 2+ attended. `memory_save(category: 'fact', "[mcp · skill:event-debrief] <title>, <date>. Attended: A, B, C. Topics: …")` |
@@ -84,10 +84,10 @@ Companies, tools, books are **not people** — never person records. When a dump
 One confirm per dump. Identity questions are the only blocking step, only when truly ambiguous. Corrections fold into the go-ahead reply. Always read back.
 
 ## idempotency caveat
-`memory_save` dedupes server-side (safe to re-run for ideas/references/summary). `log_interaction` is append-only and does **not** dedupe — re-running a debrief duplicates meeting notes and follow-ups. Don't run twice on the same dump.
+`memory_save` dedupes server-side (safe to re-run for ideas/references/summary). `log_interaction` and `create_action` are append-only and do **not** dedupe — re-running a debrief duplicates meeting notes and follow-ups. Don't run twice on the same dump.
 
 ## tool needs
-- `noticed`: `search_people`, `get_person`, `add_to_network`, `add_note`, `add_memory`, `update_person`, `log_interaction`, `memory_save`
+- `noticed`: `search_people`, `get_person`, `add_to_network`, `add_note`, `add_memory`, `update_person`, `log_interaction`, `create_action`, `memory_save`
 - `web_search`: canonicalize companies + enrich thin context
 
 ## explicitly NOT in scope
