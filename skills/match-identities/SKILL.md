@@ -28,7 +28,10 @@ or revisit a match later. Uncertainty alone is not permission to dismiss it.
 
 1. Pull pending matches with `list_identity_matches({ status: "pending" })`.
 2. Use the supplied names, identifiers, confidence, channel, and reason.
-3. Resolve clear cases without another confirmation:
+3. Settle clear cases. noticed does not ask the user before a merge made here, so
+   you do: show the pairs you would merge in one message, and merge only those
+   the user says yes to. A merge the user asked for by name is already a yes.
+   Clear cases:
    - If the user explicitly says two identities are the same, find that pending
      pair and merge it.
    - Matching name plus a strong personal identifier can be merged.
